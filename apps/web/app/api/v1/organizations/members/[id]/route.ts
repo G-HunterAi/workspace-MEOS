@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server';
+import { withOrgContext } from '@/lib/middleware';
+import { organizationService } from '@/lib/services/organization.service';
+import { updateMemberRoleSchema, uuidParamSchema } from '@meos/validators';
+import { successResponse, errorResponse } from '@meos/types';
+import { RATE_LIMIT_STRICT } from '@meos/config';
+import type { EntityContext, ProtectedRouteContext } from '@meos/types';
+
+// PATCH /api/v1/organizations/members/:id — Update member role
+export const PATCH = withOrgContext(
+  async (req: Request, ctx: EntityContext, routeCtx: ProtectedRouteContext) => {
+    const params = await routeCtx.params;
+    const paramResult = uuidParamSchema.safeParse(params);
+    if (!paramResult.success) {
+      return NextResponse.json(
+        errorResponse('VALIDATION_ERROR', 'Invalid member ID'),
+        { status: 400 },
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        errorResponse('BAD_REQUEST', 'Invalid or malformed JSON body'),
+        { status: 400 },
+      );
+    }
+
+    const parseResult = updateMemberRoleSchema.safeParse(body);
+    if (!parseResult.success) {
+      return NextResponse.json(
+        errorResponse('VALIDATION_ERROR', 'Validation failed', 400, parseResult.error.flatten()),
+        { status: 400 },
+      );
+    }
+
+    const result = await organizationService.updateMemberRole(ctx, paramResult.data.id, parseResult.data);
+
+    if (!result.success) {
+      return NextResponse.json(
+        errorResponse(result.error.code, result.error.message),
+        { status: result.error.statusCode },
+      );
+    }
+
+    return NextResponse.json(successResponse(result.data));
+  },
+  { permissions: ['admin:write'], rateLimit: RATE_LIMIT_STRICT },
+);
